@@ -6,10 +6,15 @@
     "php",
     "alipay-sdk-php-all"
   ],
-  "description": "",
+  "description": "Alipay open platform SDK (aop) for PHP",
   "autoload": {
     "psr-4": {
       "Dleno\\AliSdkAop\\": "src/"
+    }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "Dleno\\AliSdkAop\\Tests\\": "tests/"
     }
   },
   "require": {
@@ -25,13 +30,15 @@
     "ext-dom": "*"
   },
   "require-dev": {
+    "phpstan/phpstan": "^1.0",
+    "phpunit/phpunit": "^11.0"
   },
   "config": {
     "sort-packages": true
   },
   "scripts": {
-    "test": "co-phpunit -c phpunit.xml --colors=always",
-    "analyse": "phpstan analyse --memory-limit 300M -l 0 ./src",
+    "test": "phpunit --colors=always",
+    "analyse": "phpstan analyse --memory-limit 1G -c phpstan.neon",
     "cs-fix": "php-cs-fixer fix $1"
   },
   "extra": {}

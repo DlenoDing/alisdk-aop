@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dleno\AliSdkAop\Tests;
+
+use Dleno\AliSdkAop\AlipayConfig;
+use Dleno\AliSdkAop\AopCertClient;
+use Dleno\AliSdkAop\AopClient;
+use Dleno\AliSdkAop\Request\AlipayTradeAppPayRequest;
+use Dleno\AliSdkAop\Request\AlipayTradeQueryRequest;
+use Dleno\AliSdkAop\Request\AlipayTradeWapPayRequest;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * 普通公钥模式与证书模式的常用调用，不联网（网关应答由测试替身返回）。
+ * 所有错误级别（含 E_DEPRECATED）都按异常处理，与 Hyperf 等框架的错误处理方式一致。
+ */
+class AopClientTest extends TestCase
+{
+    private static array $keys = [];
+
+    public static function setUpBeforeClass(): void
+    {
+        $root = self::newKey();
+        $rootCert = openssl_csr_sign(openssl_csr_new(['commonName' => 'root'], $root), null, $root, 3, [], 1);
+        openssl_x509_export($rootCert, $rootPem);
+        $certs = [];
+        foreach (['app', 'ali'] as $i => $name) {
+            $key = self::newKey();
+            $cert = openssl_csr_sign(openssl_csr_new(['commonName' => $name], $key), $rootCert, $root, 3, [], $i + 2);
+            openssl_x509_export($cert, $pem);
+            $certs[$name] = [$key, $pem];
+        }
+        self::$keys = ['root' => $rootPem, 'app' => $certs['app'], 'ali' => $certs['ali']];
+    }
+
+    protected function setUp(): void
+    {
+        set_error_handler(static function (int $level, string $message, string $file = '', int $line = 0): bool {
+            throw new \ErrorException($message, 0, $level, $file, $line);
+        });
+    }
+
+    protected function tearDown(): void
+    {
+        restore_error_handler();
+    }
+
+    public static function modeProvider(): array
+    {
+        return ['公钥模式' => [false], '证书模式' => [true]];
+    }
+
+    #[DataProvider('modeProvider')]
+    public function testExecuteAndVerifyResponse(bool $useCert): void
+    {
+        $client = $this->client($useCert);
+        $request = new AlipayTradeQueryRequest();
+        $request->setBizContent(json_encode(['out_trade_no' => 'O1']));
+
+        $result = $client->execute($request);
+
+        $this->assertSame('10000', $result->alipay_trade_query_response->code);
+        $this->assertStringStartsWith('https://openapi.alipay.com/gateway.do?', $client->lastUrl);
+        $this->assertStringContainsString('sign=', $client->lastUrl);
+    }
+
+    #[DataProvider('modeProvider')]
+    public function testSdkAndPageExecute(bool $useCert): void
+    {
+        $client = $this->client($useCert);
+        $request = new AlipayTradeAppPayRequest();
+        $request->setBizContent('{"out_trade_no":"O1","total_amount":"0.01","subject":"t"}');
+        $request->setNotifyUrl('https://example.com/notify');
+        $this->assertStringContainsString('sign=', $client->sdkExecute($request));
+
+        $request = new AlipayTradeWapPayRequest();
+        $request->setBizContent('{"out_trade_no":"O1","total_amount":"0.01","subject":"t"}');
+        $this->assertStringContainsString('sign=', $client->pageExecute($request, 'GET'));
+        $this->assertStringContainsString('<form', $client->pageExecute($request, 'POST'));
+    }
+
+    #[DataProvider('modeProvider')]
+    public function testRsaCheckV1(bool $useCert): void
+    {
+        $client = $this->client($useCert);
+        $params = ['app_id' => '2021000000000000', 'charset' => 'utf-8', 'out_trade_no' => 'O1', 'sign_type' => 'RSA2', 'trade_status' => 'TRADE_SUCCESS'];
+        $content = [];
+        foreach ($params as $k => $v) {
+            if ($k !== 'sign_type') {
+                $content[] = "{$k}={$v}";
+            }
+        }
+        openssl_sign(implode('&', $content), $sign, self::$keys['ali'][0], OPENSSL_ALGO_SHA256);
+        $params['sign'] = base64_encode($sign);
+
+        $this->assertTrue($client->rsaCheckV1($params, null, 'RSA2'));
+        $params['out_trade_no'] = 'O2';
+        $this->assertFalse($client->rsaCheckV1($params, null, 'RSA2'));
+    }
+
+    private function client(bool $useCert): AopClient|AopCertClient
+    {
+        openssl_pkey_export(self::$keys['app'][0], $appPem);
+        $aliPub = openssl_pkey_get_details(self::$keys['ali'][0])['key'];
+        $config = new AlipayConfig();
+        $config->setServerUrl('https://openapi.alipay.com/gateway.do');
+        $config->setAppId('2021000000000000');
+        $config->setFormat('json');
+        $config->setCharset('utf-8');
+        $config->setSignType('RSA2');
+        $config->setPrivateKey(self::strip($appPem));
+        $config->setAlipayPublicKey(self::strip($aliPub));
+        if ($useCert) {
+            $config->setAppCertContent(self::$keys['app'][1]);
+            $config->setAlipayPublicCertContent(self::$keys['ali'][1]);
+            $config->setRootCertContent(self::$keys['root']);
+            $client = new CannedCertClient($config);
+        } else {
+            $client = new CannedClient($config);
+        }
+        $client->aliKey = self::$keys['ali'][0];
+        return $client;
+    }
+
+    private static function newKey(): \OpenSSLAsymmetricKey
+    {
+        return openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+    }
+
+    private static function strip(string $pem): string
+    {
+        return preg_replace('/-----[^-]+-----|\s/', '', $pem);
+    }
+}
+
+trait CannedResponse
+{
+    public $aliKey;
+
+    public string $lastUrl = '';
+
+    protected function curl($url, $postFields = null)
+    {
+        $this->lastUrl = $url;
+        $node = json_encode(['code' => '10000', 'msg' => 'Success', 'trade_no' => 'T1', 'out_trade_no' => 'O1']);
+        openssl_sign($node, $sign, $this->aliKey, OPENSSL_ALGO_SHA256);
+        return '{"alipay_trade_query_response":' . $node . ',"sign":"' . base64_encode($sign) . '"}';
+    }
+}
+
+class CannedClient extends AopClient
+{
+    use CannedResponse;
+}
+
+class CannedCertClient extends AopCertClient
+{
+    use CannedResponse;
+}

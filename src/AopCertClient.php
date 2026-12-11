@@ -687,7 +687,7 @@ class AopCertClient
         //系统参数放入GET请求串
         $requestUrl = $this->gatewayUrl . "?";
         foreach ($sysParams as $sysParamKey => $sysParamValue) {
-            $requestUrl .= "$sysParamKey=" . urlencode($this->characet($sysParamValue, $this->postCharset)) . "&";
+            $requestUrl .= "$sysParamKey=" . urlencode((string)$this->characet($sysParamValue, $this->postCharset)) . "&";
         }
         $requestUrl = substr($requestUrl, 0, -1);
 
@@ -720,13 +720,15 @@ class AopCertClient
             }
         } else {
             if ("xml" == $this->format) {
-                $disableLibxmlEntityLoader = libxml_disable_entity_loader(true);
+                $disableLibxmlEntityLoader = \PHP_VERSION_ID < 80000 ? libxml_disable_entity_loader(true) : null;
                 $respObject                = @ simplexml_load_string($resp);
                 if (false !== $respObject) {
                     $respWellFormed = true;
                     $signData       = $this->parserXMLSignData($request, $resp);
                 }
-                libxml_disable_entity_loader($disableLibxmlEntityLoader);
+                if (\PHP_VERSION_ID < 80000) {
+                    libxml_disable_entity_loader($disableLibxmlEntityLoader);
+                }
             }
         }
 
@@ -751,9 +753,11 @@ class AopCertClient
                 $resp                      = $this->encryptXMLSignSource($request, $resp);
                 //$r                       = iconv($this->postCharset, $this->fileCharset . "//IGNORE", $resp);
                 $r                         = mb_convert_encoding($resp, $this->fileCharset, $this->postCharset);
-                $disableLibxmlEntityLoader = libxml_disable_entity_loader(true);
+                $disableLibxmlEntityLoader = \PHP_VERSION_ID < 80000 ? libxml_disable_entity_loader(true) : null;
                 $respObject                = @ simplexml_load_string($r);
-                libxml_disable_entity_loader($disableLibxmlEntityLoader);
+                if (\PHP_VERSION_ID < 80000) {
+                    libxml_disable_entity_loader($disableLibxmlEntityLoader);
+                }
             }
         }
         return $respObject;
@@ -832,7 +836,9 @@ class AopCertClient
         }
 
         if (!$this->checkEmpty($this->rsaPrivateKeyFilePath)) {
-            openssl_free_key($res);
+            if (\PHP_VERSION_ID < 80000) {
+                openssl_free_key($res);
+            }
         }
         $sign = base64_encode($sign);
         return $sign;
@@ -890,7 +896,9 @@ class AopCertClient
             openssl_sign($data, $sign, $res);
         }
         if ($keyfromfile) {
-            openssl_free_key($res);
+            if (\PHP_VERSION_ID < 80000) {
+                openssl_free_key($res);
+            }
         }
         $sign = base64_encode($sign);
         return $sign;
@@ -935,7 +943,7 @@ class AopCertClient
             foreach ($postFields as $k => $v) {
                 if ("@" != substr($v, 0, 1)) //判断是不是文件上传
                 {
-                    $postBodyString  .= "$k=" . urlencode($this->characet($v, $this->postCharset)) . "&";
+                    $postBodyString  .= "$k=" . urlencode((string)$this->characet($v, $this->postCharset)) . "&";
                     $encodeArray[$k] = $this->characet($v, $this->postCharset);
                 } else //文件上传用multipart/form-data，否则用www-form-urlencoded
                 {
@@ -1188,7 +1196,7 @@ class AopCertClient
                     $requestUrl = $this->gatewayUrl . "?";
                     foreach ($sysParams as $sysParamKey => $sysParamValue) {
                         $requestUrl .= "$sysParamKey=" . urlencode(
-                                $this->characet($sysParamValue, $this->postCharset)
+                                (string)$this->characet($sysParamValue, $this->postCharset)
                             ) . "&";
                     }
                     $requestUrl = substr($requestUrl, 0, -1);
@@ -1318,7 +1326,9 @@ class AopCertClient
         }
         if (!$this->checkEmpty($this->alipayPublicKey)) {
             //释放资源
-            openssl_free_key($res);
+            if (\PHP_VERSION_ID < 80000) {
+                openssl_free_key($res);
+            }
         }
         return $result;
     }
