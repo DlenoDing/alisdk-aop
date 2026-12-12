@@ -941,7 +941,7 @@ class AopCertClient
 
         if (is_array($postFields) && 0 < count($postFields)) {
             foreach ($postFields as $k => $v) {
-                if ("@" != substr($v, 0, 1)) //判断是不是文件上传
+                if ("@" != substr((string)$v, 0, 1)) //判断是不是文件上传
                 {
                     $postBodyString  .= "$k=" . urlencode((string)$this->characet($v, $this->postCharset)) . "&";
                     $encodeArray[$k] = $this->characet($v, $this->postCharset);

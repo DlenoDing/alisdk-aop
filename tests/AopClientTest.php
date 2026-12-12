@@ -101,6 +101,35 @@ class AopClientTest extends TestCase
         $this->assertFalse($client->rsaCheckV1($params, null, 'RSA2'));
     }
 
+    /**
+     * 值为 null 时不能触发 E_DEPRECATED；拼接结果与 PHP 7.4 下的原有行为一致（该方法本来就不跳过空值）。
+     */
+    public function testGetSignContentWithNullParam(): void
+    {
+        $content = (new AopClient())->getSignContent(['b' => 'x', 'a' => null, 'c' => '']);
+
+        $this->assertSame('a=&b=x&c=', $content);
+    }
+
+    /**
+     * 原始 curl 拼 POST 参数时，值为 null 也不能触发 E_DEPRECATED；
+     * 连接一个本机不监听的端口，只验证参数编码阶段不报错、最终按连接失败抛出普通异常。
+     */
+    #[DataProvider('modeProvider')]
+    public function testCurlWithNullPostField(bool $useCert): void
+    {
+        $client = $useCert ? new RawCertClient() : new RawClient();
+
+        try {
+            $client->callCurl('http://127.0.0.1:9/', ['a' => null, 'b' => 'x']);
+            $this->fail('expected connection failure');
+        } catch (\ErrorException $e) {
+            $this->fail('unexpected PHP error: ' . $e->getMessage());
+        } catch (\Exception $e) {
+            $this->assertNotInstanceOf(\ErrorException::class, $e);
+        }
+    }
+
     private function client(bool $useCert): AopClient|AopCertClient
     {
         openssl_pkey_export(self::$keys['app'][0], $appPem);
@@ -159,4 +188,22 @@ class CannedClient extends AopClient
 class CannedCertClient extends AopCertClient
 {
     use CannedResponse;
+}
+
+trait CallCurl
+{
+    public function callCurl(string $url, array $postFields)
+    {
+        return $this->curl($url, $postFields);
+    }
+}
+
+class RawClient extends AopClient
+{
+    use CallCurl;
+}
+
+class RawCertClient extends AopCertClient
+{
+    use CallCurl;
 }
