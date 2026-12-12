@@ -120,14 +120,20 @@ class AopClientTest extends TestCase
     {
         $client = $useCert ? new RawCertClient() : new RawClient();
 
+        $caught = null;
         try {
             $client->callCurl('http://127.0.0.1:9/', ['a' => null, 'b' => 'x']);
-            $this->fail('expected connection failure');
         } catch (\ErrorException $e) {
             $this->fail('unexpected PHP error: ' . $e->getMessage());
         } catch (\Exception $e) {
-            $this->assertNotInstanceOf(\ErrorException::class, $e);
+            $caught = $e;
         }
+        // 断言放在 try 之外，避免 PHPUnit 的断言失败异常被上面的 catch (\Exception) 吞掉
+        $this->assertNotNull($caught, 'expected connection failure');
+        // 只接受 curl 连接失败抛出的异常：SDK 用 curl_errno 判断后 throw new \Exception(curl_error(), 0)
+        $this->assertSame(\Exception::class, get_class($caught));
+        $this->assertSame(0, $caught->getCode());
+        $this->assertNotSame('', $caught->getMessage());
     }
 
     private function client(bool $useCert): AopClient|AopCertClient
