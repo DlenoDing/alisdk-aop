@@ -60,6 +60,11 @@ class AopClient
 
     public $skipSign = false;
 
+    //网关请求超时（秒）：建立连接 / 整个请求；超时按通讯失败处理，execute() 返回 false
+    public $connectTimeout = 5;
+
+    public $timeout = 30;
+
     private $targetServiceUrl = "";
 
     protected $alipaySdkVersion = "alipay-sdk-PHP-4.20.175.ALL";
@@ -220,7 +225,10 @@ class AopClient
         curl_setopt($ch, CURLOPT_URL, $url);
         curl_setopt($ch, CURLOPT_FAILONERROR, false);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $this->connectTimeout);
+        curl_setopt($ch, CURLOPT_TIMEOUT, $this->timeout);
 
         $postBodyString = "";
         $encodeArray    = Array();

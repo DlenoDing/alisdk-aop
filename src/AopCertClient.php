@@ -56,6 +56,11 @@ class AopCertClient
 
     public $encryptType = "AES";
 
+    //网关请求超时（秒）：建立连接 / 整个请求；超时按通讯失败处理，execute() 返回 false
+    public $connectTimeout = 5;
+
+    public $timeout = 30;
+
     protected $alipaySdkVersion = "alipay-sdk-PHP-4.20.175.ALL";
 
     private $fileCharset = "UTF-8";
@@ -738,8 +743,10 @@ class AopCertClient
             return false;
         }
 
-        // 验签
-        $this->checkResponseSign($request, $signData, $resp, $respObject);
+        // 验签：验签失败后补下载支付宝公钥证书时通信失败会返回 false，此时应答未经验证，不能当作正常结果返回
+        if ($this->checkResponseSign($request, $signData, $resp, $respObject) === false) {
+            return false;
+        }
 
         // 解密
         if (method_exists($request, "getNeedEncrypt") && $request->getNeedEncrypt()) {
@@ -935,6 +942,9 @@ class AopCertClient
         curl_setopt($ch, CURLOPT_FAILONERROR, false);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $this->connectTimeout);
+        curl_setopt($ch, CURLOPT_TIMEOUT, $this->timeout);
         $postBodyString = "";
         $encodeArray    = Array();
         $postMultipart  = false;

@@ -136,6 +136,25 @@ class AopClientTest extends TestCase
         $this->assertNotSame('', $caught->getMessage());
     }
 
+    /**
+     * 证书模式：应答验签不过（如伪造或支付宝换证）时 SDK 会补下载支付宝公钥证书；
+     * 补下载通信失败（超时、断网）时 execute() 必须返回 false，不能把未经验证的应答当作正常结果返回。
+     */
+    public function testCertModeReturnsFalseWhenCertDownloadFails(): void
+    {
+        $client = $this->client(true);
+        $forged = new ForgedCertClient();
+        foreach (get_object_vars($client) as $k => $v) {
+            $forged->{$k} = $v;
+        }
+        $forged->aliKey = self::newKey(); //用另一把私钥签名：验签一定失败
+        $request = new AlipayTradeQueryRequest();
+        $request->setBizContent(json_encode(['out_trade_no' => 'O1']));
+
+        $this->assertFalse($forged->execute($request));
+        $this->assertStringContainsString('alipay.open.app.alipaycert.download', $forged->lastUrl, 'cert download was attempted');
+    }
+
     private function client(bool $useCert): AopClient|AopCertClient
     {
         openssl_pkey_export(self::$keys['app'][0], $appPem);
@@ -194,6 +213,27 @@ class CannedClient extends AopClient
 class CannedCertClient extends AopCertClient
 {
     use CannedResponse;
+}
+
+/**
+ * 网关应答带 alipay_cert_sn 且签名不对；补下载证书的请求按通信失败抛异常。
+ */
+class ForgedCertClient extends AopCertClient
+{
+    public $aliKey;
+
+    public string $lastUrl = '';
+
+    protected function curl($url, $postFields = null)
+    {
+        $this->lastUrl = $url;
+        if (str_contains((string) $url, 'alipay.open.app.alipaycert.download')) {
+            throw new \Exception('Operation timed out', 28);
+        }
+        $node = json_encode(['code' => '10000', 'msg' => 'Success', 'trade_no' => 'T1', 'out_trade_no' => 'O1']);
+        openssl_sign($node, $sign, $this->aliKey, OPENSSL_ALGO_SHA256);
+        return '{"alipay_trade_query_response":' . $node . ',"alipay_cert_sn":"0123456789abcdef","sign":"' . base64_encode($sign) . '"}';
+    }
 }
 
 trait CallCurl
